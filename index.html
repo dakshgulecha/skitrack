@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scratch Tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#16181d;--muted:#667085;--line:#e4e7ec;--views:#2563eb;--loves:#e11d48;--favs:#d97706}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--text:#e8eaee;--muted:#98a2b3;--line:#2a2f38;--views:#60a5fa;--loves:#fb7185;--favs:#fbbf24}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:24px 16px}
+h1{font-size:22px;margin:0}
+.sub{color:var(--muted);margin:2px 0 20px}
+.sub a{color:inherit}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px}
+.tile,.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.tile b{display:block;font-size:26px;font-variant-numeric:tabular-nums}
+.tile span{color:var(--muted);font-size:13px}
+.tabs{display:flex;gap:8px;margin-bottom:16px}
+.tabs button,.toggle{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+.tabs button.on{background:var(--text);color:var(--bg)}
+.card{margin-bottom:16px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
+.head h2{font-size:16px;margin:0}
+.chart{position:relative;height:280px}
+.tbl{max-height:400px;overflow:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{position:sticky;top:0;background:var(--card);color:var(--muted);font-weight:500}
+.up{color:#16a34a}
+.comment{border-bottom:1px solid var(--line);padding:12px 0}
+.comment:last-child{border:0}
+.comment .meta{color:var(--muted);font-size:13px}
+.hidden{display:none}
+@media (max-width:560px){.tiles{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1 id="title">Loading…</h1>
+<p class="sub" id="sub"></p>
+<div class="tiles">
+<div class="tile"><span>Views</span><b id="t-views">–</b></div>
+<div class="tile"><span>Loves</span><b id="t-loves">–</b></div>
+<div class="tile"><span>Favorites</span><b id="t-favorites">–</b></div>
+</div>
+<div class="tabs">
+<button class="on" data-tab="stats">Analytics</button>
+<button data-tab="comments">Comments</button>
+</div>
+<section id="stats">
+<div class="card" data-metric="views"><div class="head"><h2>Views every 15 min</h2><button class="toggle">Show table</button></div><div class="chart"><canvas></canvas></div><div class="tbl hidden"></div></div>
+<div class="card" data-metric="loves"><div class="head"><h2>Loves</h2><button class="toggle">Show table</button></div><div class="chart"><canvas></canvas></div><div class="tbl hidden"></div></div>
+<div class="card" data-metric="favorites"><div class="head"><h2>Favorites</h2><button class="toggle">Show table</button></div><div class="chart"><canvas></canvas></div><div class="tbl hidden"></div></div>
+</section>
+<section id="comments" class="hidden"><div class="card" id="comment-list"></div></section>
+</main>
+<script>
+const fmt = t => new Date(t).toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"});
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const dec = s => { const t = document.createElement("textarea"); t.innerHTML = s; return t.value; };
+const color = m => getComputedStyle(document.documentElement).getPropertyValue("--" + (m === "favorites" ? "favs" : m)).trim();
+
+function table(snaps, m) {
+  const rows = snaps.map((s, i) => {
+    const d = i ? s[m] - snaps[i - 1][m] : 0;
+    return `<tr><td>${i ? fmt(snaps[i - 1].t) + " – " + fmt(s.t) : fmt(s.t)}</td><td>${s[m].toLocaleString()}</td><td class="${d > 0 ? "up" : ""}">${i ? (d > 0 ? "+" : "") + d : "–"}</td></tr>`;
+  }).reverse().join("");
+  return `<table><thead><tr><th>Window</th><th>Total</th><th>Change</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function render(data) {
+  const p = data.project, snaps = data.snapshots, last = snaps[snaps.length - 1];
+  document.getElementById("title").textContent = p.title;
+  document.getElementById("sub").innerHTML = `by ${esc(p.author)} · <a href="https://scratch.mit.edu/projects/${esc(p.id)}" target="_blank">open on Scratch</a> · last checked ${fmt(last.t)}`;
+  ["views", "loves", "favorites"].forEach(m => {
+    document.getElementById("t-" + m).textContent = last[m].toLocaleString();
+    const card = document.querySelector(`[data-metric="${m}"]`);
+    new Chart(card.querySelector("canvas"), {
+      type: "line",
+      data: {labels: snaps.map(s => fmt(s.t)), datasets: [{data: snaps.map(s => s[m]), borderColor: color(m), backgroundColor: color(m), pointRadius: 0, tension: 0.2}]},
+      options: {maintainAspectRatio: false, interaction: {mode: "index", intersect: false}, plugins: {legend: {display: false}}, scales: {x: {ticks: {maxTicksLimit: 6}}}}
+    });
+    card.querySelector(".tbl").innerHTML = table(snaps, m);
+    card.querySelector(".toggle").onclick = e => {
+      const showTable = card.querySelector(".tbl").classList.toggle("hidden") === false;
+      card.querySelector(".chart").classList.toggle("hidden", showTable);
+      e.target.textContent = showTable ? "Show graph" : "Show table";
+    };
+  });
+  document.getElementById("comment-list").innerHTML = data.comments.length
+    ? data.comments.map(c => `<div class="comment"><div class="meta"><b>${esc(c.author)}</b> · ${fmt(c.created)}${c.replies ? ` · ${c.replies} replies` : ""}</div><div>${esc(dec(c.content))}</div></div>`).join("")
+    : "No comments yet.";
+}
+
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.getElementById("stats").classList.toggle("hidden", b.dataset.tab !== "stats");
+  document.getElementById("comments").classList.toggle("hidden", b.dataset.tab !== "comments");
+});
+
+fetch("data/data.json", {cache: "no-store"})
+  .then(r => r.json())
+  .then(render)
+  .catch(() => document.getElementById("title").textContent = "No data yet. Run the workflow once.");
+</script>
+</body>
+</html>
